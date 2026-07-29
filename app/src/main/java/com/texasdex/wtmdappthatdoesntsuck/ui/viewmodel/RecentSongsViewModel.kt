@@ -28,6 +28,10 @@ class RecentSongsViewModel(
     private val _webDavError = MutableStateFlow(repository.getWebDavError())
     val webDavError: StateFlow<String?> = _webDavError
 
+    val isSyncing: StateFlow<Boolean> = syncManager.isSyncing
+
+    private var isRefreshing = false
+
     fun isWebDavEnabled() = repository.isWebDavEnabled()
 
     private var lastActivityTime = System.currentTimeMillis()
@@ -41,10 +45,11 @@ class RecentSongsViewModel(
         if (isUserInitiated) {
             lastActivityTime = System.currentTimeMillis()
             _isIdle.value = false
+            _isLoading.value = true
         }
-        if (_isLoading.value) return
+        if (isRefreshing) return
 
-        _isLoading.value = true
+        isRefreshing = true
         viewModelScope.launch {
             try {
                 syncManager.sync()
@@ -53,6 +58,7 @@ class RecentSongsViewModel(
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
+                isRefreshing = false
                 _isLoading.value = false
             }
         }
@@ -76,12 +82,24 @@ class RecentSongsViewModel(
     fun toggleLike(song: Song) {
         lastActivityTime = System.currentTimeMillis()
         _isIdle.value = false
+
+        // Optimistic update
+        _songs.value = _songs.value.map {
+            if (it.artist == song.artist && it.title == song.title && it.timestamp == song.timestamp) {
+                val newLiked = !it.isLiked
+                it.copy(
+                    isLiked = newLiked,
+                    likeCount = if (newLiked) it.likeCount + 1 else (it.likeCount - 1).coerceAtLeast(0)
+                )
+            } else it
+        }
+
         viewModelScope.launch {
+            syncManager.downloadAndMerge()
             repository.toggleLike(song)
             syncManager.upload()
             _webDavError.value = repository.getWebDavError()
-            // Refresh to update isLiked state
-            loadRecentSongs(isUserInitiated = false)
+            _songs.value = repository.getRecentSongs()
         }
     }
 
@@ -89,11 +107,11 @@ class RecentSongsViewModel(
         lastActivityTime = System.currentTimeMillis()
         _isIdle.value = false
         viewModelScope.launch {
+            syncManager.downloadAndMerge()
             repository.addManualLike(artist, title)
             syncManager.upload()
             _webDavError.value = repository.getWebDavError()
-            // Refresh to update states in case it matched a song on screen
-            loadRecentSongs(isUserInitiated = false)
+            _songs.value = repository.getRecentSongs()
         }
     }
 

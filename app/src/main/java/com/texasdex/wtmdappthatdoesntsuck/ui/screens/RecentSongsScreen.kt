@@ -132,12 +132,22 @@ fun RecentSongsScreen(
             TopAppBar(
                 title = { Text("Recent Songs") },
                 actions = {
-                    if (isWebDavEnabled && webDavError != null) {
-                        IconButton(onClick = { showErrorDialog = webDavError }) {
+                    if (isWebDavEnabled) {
+                        val isSyncing by viewModel.isSyncing.collectAsState()
+                        val (icon, color, description) = when {
+                            isSyncing -> Triple(Icons.Default.CloudSync, Color.LightGray, "Syncing...")
+                            webDavError != null -> Triple(Icons.Default.Warning, Color.Red, "Sync Error")
+                            else -> Triple(Icons.Default.CloudDone, Color(0xFF2E7D32), "Sync Successful")
+                        }
+                        IconButton(onClick = {
+                            if (webDavError != null) {
+                                showErrorDialog = webDavError
+                            }
+                        }) {
                             Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "Sync Error",
-                                tint = Color.Red
+                                imageVector = icon,
+                                contentDescription = description,
+                                tint = color
                             )
                         }
                     }

@@ -17,7 +17,8 @@ class WTMDApplication : Application() {
             .addMigrations(
                 SongDatabase.MIGRATION_3_4,
                 SongDatabase.MIGRATION_4_5,
-                SongDatabase.MIGRATION_5_6
+                SongDatabase.MIGRATION_5_6,
+                SongDatabase.MIGRATION_6_7
             )
             .build()
     }

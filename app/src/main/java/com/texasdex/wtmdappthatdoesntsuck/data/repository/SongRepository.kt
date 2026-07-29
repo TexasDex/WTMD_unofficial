@@ -39,13 +39,9 @@ class SongRepository(
         val response = apiService.getRecentSongs(url)
         response.items.map { item ->
             val cleanTimestamp = item.timestamp.replace(" (et)", "")
-            // Specific like (this exact playback) still uses isLikedSpecific for simplicity/efficiency
-            // but we could also use fuzzy here if we wanted to be extremely safe.
-            // Let's use fuzzy for everything to be consistent with the cross-device requirement.
             val isLikedSpecific = songDao.isLikedFuzzy(item.artist, item.title, cleanTimestamp)
             val isLikedEver = songDao.isLikedEverFuzzy(item.artist, item.title)
             
-            // For counts and art, also use artist/title matching
             val count = songDao.getLikeCountFuzzy(item.artist, item.title)
             val existing = songDao.getSongByMetadata(item.artist, item.title)
             
@@ -68,7 +64,6 @@ class SongRepository(
         return songDao.getAllLikedSongs().map { entities ->
             entities.groupBy { it.artist + "|" + it.title }.map { (_, instances) ->
                 val first = instances.first()
-                // Use the most recent 'addedAt' for the group's timestamp
                 val mostRecentAddedAt = instances.maxOf { it.addedAt }
                 Song(
                     id = first.songId,
@@ -87,40 +82,33 @@ class SongRepository(
     }
 
     suspend fun toggleLike(song: Song) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         val isLikedSpecific = songDao.isLikedFuzzy(song.artist, song.title, song.timestamp)
         if (isLikedSpecific) {
-            songDao.deleteSpecificLikeFuzzy(song.artist, song.title, song.timestamp)
-            if (!songDao.isLikedEverFuzzy(song.artist, song.title)) {
-                val existing = songDao.getSongByMetadata(song.artist, song.title)
-                existing?.localCoverArtPath?.let { path ->
-                    val file = File(path)
-                    if (file.exists()) file.delete()
-                }
-            }
+            songDao.markAsDeletedFuzzy(song.artist, song.title, song.timestamp, now)
         } else {
-            val existing = songDao.getSongByMetadata(song.artist, song.title)
+            val existing = songDao.getSongByMetadataExact(song.artist, song.title, song.timestamp)
             val localPath = existing?.localCoverArtPath ?: downloadAndSaveArt(song.id, song.coverArt)
             songDao.insertSong(
                 SongEntity(
+                    id = existing?.id ?: 0,
                     songId = song.id,
                     title = song.title,
                     artist = song.artist,
                     timestamp = song.timestamp,
                     coverArt = song.coverArt,
                     likedAtYear = Calendar.getInstance().get(Calendar.YEAR),
-                    localCoverArtPath = localPath
+                    localCoverArtPath = localPath,
+                    addedAt = existing?.addedAt ?: now,
+                    isDeleted = false,
+                    updatedAt = now
                 )
             )
         }
     }
 
     suspend fun removeAllLikes(artist: String, title: String) = withContext(Dispatchers.IO) {
-        val existing = songDao.getSongByMetadata(artist, title)
-        existing?.localCoverArtPath?.let { path ->
-            val file = File(path)
-            if (file.exists()) file.delete()
-        }
-        songDao.deleteAllLikesForSongFuzzy(artist, title)
+        songDao.markAllAsDeletedFuzzy(artist, title, System.currentTimeMillis())
     }
 
     suspend fun addManualLike(artist: String, title: String) = withContext(Dispatchers.IO) {
@@ -131,16 +119,15 @@ class SongRepository(
         val normalizedArtist = normalize(artist)
         val normalizedTitle = normalize(title)
         
-        // Find existing match ignoring punctuation/case
         val existingMatch = allLiked.find { 
             normalize(it.artist) == normalizedArtist && normalize(it.title) == normalizedTitle 
         }
         
-        // Use existing strings if found to "merge" them into the same grouping
         val finalArtist = existingMatch?.artist ?: artist
         val finalTitle = existingMatch?.title ?: title
         val finalCoverArt = existingMatch?.coverArt
         val localPath = existingMatch?.localCoverArtPath
+        val now = System.currentTimeMillis()
         
         songDao.insertSong(
             SongEntity(
@@ -150,7 +137,8 @@ class SongRepository(
                 timestamp = "Manual entry - ${java.text.SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date())}",
                 coverArt = finalCoverArt,
                 likedAtYear = Calendar.getInstance().get(Calendar.YEAR),
-                localCoverArtPath = localPath
+                localCoverArtPath = localPath,
+                updatedAt = now
             )
         )
     }
@@ -183,22 +171,23 @@ class SongRepository(
     }
 
     suspend fun exportLikedSongsToJson(): String = withContext(Dispatchers.IO) {
-        val entities = songDao.getAllLikedSongs().first()
+        val entities = songDao.getAllSyncRecords()
         gson.toJson(entities)
     }
 
     suspend fun importLikedSongsFromJson(json: String) = withContext(Dispatchers.IO) {
         val type = object : TypeToken<List<SongEntity>>() {}.type
         val importedEntities: List<SongEntity> = gson.fromJson(json, type)
-        importedEntities.forEach { entity ->
-            // Match by artist, title, and timestamp since songId might differ between devices
-            val exists = songDao.isLikedFuzzy(entity.artist, entity.title, entity.timestamp)
-            if (!exists) {
-                // Also check if we already have the art for this song (matched by artist/title)
-                val existingSong = songDao.getSongByMetadata(entity.artist, entity.title)
-                val localPath = existingSong?.localCoverArtPath ?: downloadAndSaveArt(entity.songId, entity.coverArt)
-                // Insert as a new entry (Room will handle the auto-increment 'id')
-                songDao.insertSong(entity.copy(id = 0, localCoverArtPath = localPath))
+        importedEntities.forEach { remote ->
+            val local = songDao.getSongByMetadataExact(remote.artist, remote.title, remote.timestamp)
+            if (local == null) {
+                // Only import if not deleted remotely, or import anyway and keep as deleted?
+                // Standard CRDT says keep everything to be safe.
+                val localPath = if (!remote.isDeleted) downloadAndSaveArt(remote.songId, remote.coverArt) else null
+                songDao.insertSong(remote.copy(id = 0, localCoverArtPath = localPath))
+            } else if (remote.updatedAt > local.updatedAt) {
+                // Remote is newer, update local
+                songDao.insertSong(remote.copy(id = local.id, localCoverArtPath = local.localCoverArtPath))
             }
         }
     }
