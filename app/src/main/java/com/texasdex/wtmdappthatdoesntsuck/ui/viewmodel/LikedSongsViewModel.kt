@@ -4,12 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.texasdex.wtmdappthatdoesntsuck.data.repository.SongRepository
+import com.texasdex.wtmdappthatdoesntsuck.data.sync.WebDavSyncManager
 import com.texasdex.wtmdappthatdoesntsuck.domain.model.Song
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-class LikedSongsViewModel(private val repository: SongRepository) : ViewModel() {
+class LikedSongsViewModel(
+    private val repository: SongRepository,
+    private val syncManager: WebDavSyncManager
+) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
@@ -69,14 +73,18 @@ class LikedSongsViewModel(private val repository: SongRepository) : ViewModel() 
     fun removeLike(song: Song) {
         viewModelScope.launch {
             repository.removeAllLikes(song.artist, song.title)
+            syncManager.upload()
         }
     }
 
     enum class SortOrder { ARTIST, TITLE, RECENT, MOST_LIKED }
 
-    class Factory(private val repository: SongRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: SongRepository,
+        private val syncManager: WebDavSyncManager
+    ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LikedSongsViewModel(repository) as T
+            return LikedSongsViewModel(repository, syncManager) as T
         }
     }
 }

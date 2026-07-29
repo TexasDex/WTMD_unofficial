@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "WTMD App That Doesn\'t Suck"
+rootProject.name = "What\'s That Music, Dude"
 include(":app")

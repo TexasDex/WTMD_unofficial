@@ -211,4 +211,21 @@ class SongRepository(
         preferenceManager.setPreferredService(service)
         _preferredService.value = service
     }
+
+    fun getWebDavUrl() = preferenceManager.getWebDavUrl()
+    fun setWebDavUrl(url: String) = preferenceManager.setWebDavUrl(url)
+
+    fun getWebDavUser() = preferenceManager.getWebDavUser()
+    fun setWebDavUser(user: String) = preferenceManager.setWebDavUser(user)
+
+    fun getWebDavPass() = preferenceManager.getWebDavPass()
+    fun setWebDavPass(pass: String) = preferenceManager.setWebDavPass(pass)
+
+    fun getWebDavEncryptionKey() = preferenceManager.getWebDavEncryptionKey()
+    fun setWebDavEncryptionKey(key: String) = preferenceManager.setWebDavEncryptionKey(key)
+
+    fun isWebDavEnabled() = preferenceManager.isWebDavEnabled()
+    fun setWebDavEnabled(enabled: Boolean) = preferenceManager.setWebDavEnabled(enabled)
+
+    fun getWebDavError() = preferenceManager.getWebDavError()
 }

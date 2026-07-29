@@ -31,9 +31,11 @@ fun LikedSongsScreen(
     onNavigateToSettings: (String?) -> Unit
 ) {
     val context = LocalContext.current
-    val repository = (context.applicationContext as WTMDApplication).repository
+    val app = context.applicationContext as WTMDApplication
+    val repository = app.repository
+    val syncManager = app.syncManager
     val viewModel: LikedSongsViewModel = viewModel(
-        factory = LikedSongsViewModel.Factory(repository)
+        factory = LikedSongsViewModel.Factory(repository, syncManager)
     )
 
     val songs by viewModel.likedSongs.collectAsState()

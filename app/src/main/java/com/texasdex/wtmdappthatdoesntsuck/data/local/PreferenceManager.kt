@@ -21,4 +21,22 @@ class PreferenceManager(context: Context) {
     fun setPreferredService(service: String) {
         prefs.edit().putString("preferred_service", service).apply()
     }
+
+    fun getWebDavUrl(): String = prefs.getString("webdav_url", "") ?: ""
+    fun setWebDavUrl(url: String) = prefs.edit().putString("webdav_url", url).apply()
+
+    fun getWebDavUser(): String = prefs.getString("webdav_user", "") ?: ""
+    fun setWebDavUser(user: String) = prefs.edit().putString("webdav_user", user).apply()
+
+    fun getWebDavPass(): String = prefs.getString("webdav_pass", "") ?: ""
+    fun setWebDavPass(pass: String) = prefs.edit().putString("webdav_pass", pass).apply()
+
+    fun getWebDavEncryptionKey(): String = prefs.getString("webdav_enc_key", "") ?: ""
+    fun setWebDavEncryptionKey(key: String) = prefs.edit().putString("webdav_enc_key", key).apply()
+
+    fun isWebDavEnabled(): Boolean = prefs.getBoolean("webdav_enabled", false)
+    fun setWebDavEnabled(enabled: Boolean) = prefs.edit().putBoolean("webdav_enabled", enabled).apply()
+
+    fun getWebDavError(): String? = prefs.getString("webdav_error", null)
+    fun setWebDavError(error: String?) = prefs.edit().putString("webdav_error", error).apply()
 }

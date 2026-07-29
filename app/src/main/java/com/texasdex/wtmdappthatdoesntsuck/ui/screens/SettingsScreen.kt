@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.texasdex.wtmdappthatdoesntsuck.WTMDApplication
 import com.texasdex.wtmdappthatdoesntsuck.BuildConfig
 import com.texasdex.wtmdappthatdoesntsuck.ui.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,15 +34,25 @@ fun SettingsScreen(
     highlightSection: String? = null
 ) {
     val context = LocalContext.current
-    val repository = (context.applicationContext as WTMDApplication).repository
+    val app = context.applicationContext as WTMDApplication
+    val repository = app.repository
+    val syncManager = app.syncManager
     val viewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.Factory(repository)
+        factory = SettingsViewModel.Factory(repository, syncManager)
     )
 
     val apiUrl by viewModel.apiUrl.collectAsState()
     val preferredService by viewModel.preferredService.collectAsState()
+    val webDavEnabled by viewModel.webDavEnabled.collectAsState()
+    val webDavUrl by viewModel.webDavUrl.collectAsState()
+    val webDavUser by viewModel.webDavUser.collectAsState()
+    val webDavPass by viewModel.webDavPass.collectAsState()
+    val webDavEncryptionKey by viewModel.webDavEncryptionKey.collectAsState()
+
     val buildDate = BuildConfig.BUILD_TIME
     val scrollState = rememberScrollState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var pendingJsonToSave by remember { mutableStateOf<String?>(null) }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
@@ -80,7 +91,8 @@ fun SettingsScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -163,13 +175,89 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("WebDAV Sync", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                Checkbox(
+                    checked = webDavEnabled,
+                    onCheckedChange = { viewModel.setWebDavEnabled(it) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Sync and backup your liked songs to a WebDAV server automatically.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(16.dp))
+
+            OutlinedTextField(
+                value = webDavUrl,
+                onValueChange = { viewModel.setWebDavUrl(it) },
+                label = { Text("WebDAV URL") },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("https://example.com/remote.php/dav/files/user/") },
+                enabled = webDavEnabled
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = webDavUser,
+                onValueChange = { viewModel.setWebDavUser(it) },
+                label = { Text("Username") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = webDavEnabled
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = webDavPass,
+                onValueChange = { viewModel.setWebDavPass(it) },
+                label = { Text("Password") },
+                modifier = Modifier.fillMaxWidth(),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                enabled = webDavEnabled
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = webDavEncryptionKey,
+                onValueChange = { viewModel.setWebDavEncryptionKey(it) },
+                label = { Text("Encryption Password (Optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                enabled = webDavEnabled
+            )
+            Text(
+                "Leave blank for no encryption. If set, must be the same on all devices.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray
+            )
+
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    viewModel.testWebDav { result ->
+                        scope.launch {
+                            val message = if (result.isSuccess) {
+                                "Connection successful!"
+                            } else {
+                                val error = result.exceptionOrNull()?.message ?: "Unknown error"
+                                "Connection failed: $error"
+                            }
+                            snackbarHostState.showSnackbar(message)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = webDavEnabled
+            ) {
+                Text("Test Connection")
+            }
+
+            Spacer(Modifier.height(24.dp))
             Text("Data Backup", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
                         viewModel.exportBackup { json ->
-                            val file = File(context.cacheDir, "wtmd_liked_songs_backup.json")
+                            val file = File(context.cacheDir, "whats_that_music_dude_backup.json")
                             file.writeText(json)
                             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -190,7 +278,7 @@ fun SettingsScreen(
                     onClick = {
                         viewModel.exportBackup { json ->
                             pendingJsonToSave = json
-                            createDocumentLauncher.launch("wtmd_backup_${System.currentTimeMillis()}.json")
+                            createDocumentLauncher.launch("wt_music_dude_backup_${System.currentTimeMillis()}.json")
                         }
                     },
                     modifier = Modifier.weight(1f),

@@ -4,13 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.texasdex.wtmdappthatdoesntsuck.data.repository.SongRepository
+import com.texasdex.wtmdappthatdoesntsuck.data.sync.WebDavSyncManager
 import com.texasdex.wtmdappthatdoesntsuck.domain.model.Song
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-class RecentSongsViewModel(private val repository: SongRepository) : ViewModel() {
+class RecentSongsViewModel(
+    private val repository: SongRepository,
+    private val syncManager: WebDavSyncManager
+) : ViewModel() {
 
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs
@@ -20,6 +24,11 @@ class RecentSongsViewModel(private val repository: SongRepository) : ViewModel()
 
     private val _isIdle = MutableStateFlow(false)
     val isIdle: StateFlow<Boolean> = _isIdle
+
+    private val _webDavError = MutableStateFlow(repository.getWebDavError())
+    val webDavError: StateFlow<String?> = _webDavError
+
+    fun isWebDavEnabled() = repository.isWebDavEnabled()
 
     private var lastActivityTime = System.currentTimeMillis()
 
@@ -38,6 +47,8 @@ class RecentSongsViewModel(private val repository: SongRepository) : ViewModel()
         _isLoading.value = true
         viewModelScope.launch {
             try {
+                syncManager.sync()
+                _webDavError.value = repository.getWebDavError()
                 _songs.value = repository.getRecentSongs()
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -67,6 +78,8 @@ class RecentSongsViewModel(private val repository: SongRepository) : ViewModel()
         _isIdle.value = false
         viewModelScope.launch {
             repository.toggleLike(song)
+            syncManager.upload()
+            _webDavError.value = repository.getWebDavError()
             // Refresh to update isLiked state
             loadRecentSongs(isUserInitiated = false)
         }
@@ -77,14 +90,23 @@ class RecentSongsViewModel(private val repository: SongRepository) : ViewModel()
         _isIdle.value = false
         viewModelScope.launch {
             repository.addManualLike(artist, title)
+            syncManager.upload()
+            _webDavError.value = repository.getWebDavError()
             // Refresh to update states in case it matched a song on screen
             loadRecentSongs(isUserInitiated = false)
         }
     }
 
-    class Factory(private val repository: SongRepository) : ViewModelProvider.Factory {
+    fun dismissError() {
+        _webDavError.value = null
+    }
+
+    class Factory(
+        private val repository: SongRepository,
+        private val syncManager: WebDavSyncManager
+    ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return RecentSongsViewModel(repository) as T
+            return RecentSongsViewModel(repository, syncManager) as T
         }
     }
 }

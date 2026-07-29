@@ -6,6 +6,7 @@ import com.texasdex.wtmdappthatdoesntsuck.data.api.WTMDService
 import com.texasdex.wtmdappthatdoesntsuck.data.local.PreferenceManager
 import com.texasdex.wtmdappthatdoesntsuck.data.local.SongDatabase
 import com.texasdex.wtmdappthatdoesntsuck.data.repository.SongRepository
+import com.texasdex.wtmdappthatdoesntsuck.data.sync.WebDavSyncManager
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -35,5 +36,9 @@ class WTMDApplication : Application() {
 
     val repository by lazy {
         SongRepository(this, apiService, database.songDao(), preferenceManager)
+    }
+
+    val syncManager by lazy {
+        WebDavSyncManager(repository, preferenceManager)
     }
 }

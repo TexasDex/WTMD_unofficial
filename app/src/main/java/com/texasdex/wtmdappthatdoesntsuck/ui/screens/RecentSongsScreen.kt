@@ -40,17 +40,22 @@ fun RecentSongsScreen(
     onNavigateToSettings: (String?) -> Unit
 ) {
     val context = LocalContext.current
-    val repository = (context.applicationContext as WTMDApplication).repository
+    val app = context.applicationContext as WTMDApplication
+    val repository = app.repository
+    val syncManager = app.syncManager
     val viewModel: RecentSongsViewModel = viewModel(
-        factory = RecentSongsViewModel.Factory(repository)
+        factory = RecentSongsViewModel.Factory(repository, syncManager)
     )
 
     val songs by viewModel.songs.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isIdle by viewModel.isIdle.collectAsState()
+    val webDavError by viewModel.webDavError.collectAsState()
+    val isWebDavEnabled = viewModel.isWebDavEnabled()
     val preferredService by repository.preferredServiceFlow.collectAsState(initial = repository.getPreferredService())
 
     var showManualAddDialog by remember { mutableStateOf(false) }
+    var showErrorDialog by remember { mutableStateOf<String?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -109,11 +114,33 @@ fun RecentSongsScreen(
         )
     }
 
+    if (showErrorDialog != null) {
+        AlertDialog(
+            onDismissRequest = { showErrorDialog = null },
+            title = { Text("Sync Error") },
+            text = { Text(showErrorDialog!!) },
+            confirmButton = {
+                TextButton(onClick = { showErrorDialog = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Recent Songs") },
                 actions = {
+                    if (isWebDavEnabled && webDavError != null) {
+                        IconButton(onClick = { showErrorDialog = webDavError }) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Sync Error",
+                                tint = Color.Red
+                            )
+                        }
+                    }
                     IconButton(onClick = { showManualAddDialog = true }) {
                         Icon(Icons.Default.EditNote, contentDescription = "Add song manually")
                     }
