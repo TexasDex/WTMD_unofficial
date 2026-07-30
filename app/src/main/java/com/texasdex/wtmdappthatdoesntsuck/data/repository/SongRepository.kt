@@ -34,6 +34,12 @@ class SongRepository(
     private val _preferredService = MutableStateFlow(preferenceManager.getPreferredService())
     val preferredServiceFlow: Flow<String> = _preferredService
 
+    private fun getLocalArtPath(songId: String): String? {
+        val directory = File(context.filesDir, "album_art")
+        val file = File(directory, "$songId.webp")
+        return if (file.exists()) file.absolutePath else null
+    }
+
     suspend fun getRecentSongs(): List<Song> = withContext(Dispatchers.IO) {
         val url = preferenceManager.getApiUrl()
         val response = apiService.getRecentSongs(url)
@@ -54,7 +60,7 @@ class SongRepository(
                 isLiked = isLikedSpecific,
                 isLikedBefore = isLikedEver && !isLikedSpecific,
                 likeCount = count,
-                localCoverArtPath = existing?.localCoverArtPath,
+                localCoverArtPath = getLocalArtPath(item.songId),
                 addedAt = existing?.addedAt ?: 0L
             )
         }
@@ -74,7 +80,7 @@ class SongRepository(
                     isLiked = true,
                     likeCount = instances.size,
                     likedAtYear = first.likedAtYear,
-                    localCoverArtPath = first.localCoverArtPath,
+                    localCoverArtPath = getLocalArtPath(first.songId),
                     addedAt = mostRecentAddedAt
                 )
             }
@@ -88,7 +94,9 @@ class SongRepository(
             songDao.markAsDeletedFuzzy(song.artist, song.title, song.timestamp, now)
         } else {
             val existing = songDao.getSongByMetadataExact(song.artist, song.title, song.timestamp)
-            val localPath = existing?.localCoverArtPath ?: downloadAndSaveArt(song.id, song.coverArt)
+            if (existing == null || getLocalArtPath(song.id) == null) {
+                downloadAndSaveArt(song.id, song.coverArt)
+            }
             songDao.insertSong(
                 SongEntity(
                     id = existing?.id ?: 0,
@@ -98,7 +106,6 @@ class SongRepository(
                     timestamp = song.timestamp,
                     coverArt = song.coverArt,
                     likedAtYear = Calendar.getInstance().get(Calendar.YEAR),
-                    localCoverArtPath = localPath,
                     addedAt = existing?.addedAt ?: now,
                     isDeleted = false,
                     updatedAt = now
@@ -126,7 +133,6 @@ class SongRepository(
         val finalArtist = existingMatch?.artist ?: artist
         val finalTitle = existingMatch?.title ?: title
         val finalCoverArt = existingMatch?.coverArt
-        val localPath = existingMatch?.localCoverArtPath
         val now = System.currentTimeMillis()
         
         songDao.insertSong(
@@ -137,7 +143,6 @@ class SongRepository(
                 timestamp = "Manual entry - ${java.text.SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date())}",
                 coverArt = finalCoverArt,
                 likedAtYear = Calendar.getInstance().get(Calendar.YEAR),
-                localCoverArtPath = localPath,
                 updatedAt = now
             )
         )
@@ -183,11 +188,11 @@ class SongRepository(
             if (local == null) {
                 // Only import if not deleted remotely, or import anyway and keep as deleted?
                 // Standard CRDT says keep everything to be safe.
-                val localPath = if (!remote.isDeleted) downloadAndSaveArt(remote.songId, remote.coverArt) else null
-                songDao.insertSong(remote.copy(id = 0, localCoverArtPath = localPath))
+                if (!remote.isDeleted) downloadAndSaveArt(remote.songId, remote.coverArt)
+                songDao.insertSong(remote.copy(id = 0))
             } else if (remote.updatedAt > local.updatedAt) {
                 // Remote is newer, update local
-                songDao.insertSong(remote.copy(id = local.id, localCoverArtPath = local.localCoverArtPath))
+                songDao.insertSong(remote.copy(id = local.id))
             }
         }
     }

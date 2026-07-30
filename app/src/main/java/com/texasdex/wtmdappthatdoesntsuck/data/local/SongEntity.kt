@@ -12,7 +12,6 @@ data class SongEntity(
     val timestamp: String,
     val coverArt: String?,
     val likedAtYear: Int,
-    val localCoverArtPath: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
