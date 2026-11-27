@@ -32,6 +32,9 @@ class SettingsViewModel(private val repository: SongRepository, private val sync
     private val _webDavEncryptionKey = MutableStateFlow(repository.getWebDavEncryptionKey())
     val webDavEncryptionKey: StateFlow<String> = _webDavEncryptionKey
 
+    private val _webDavCertAlias = MutableStateFlow(repository.getWebDavCertAlias())
+    val webDavCertAlias: StateFlow<String?> = _webDavCertAlias
+
     fun setApiUrl(url: String) {
         _apiUrl.value = url
         repository.setApiUrl(url)
@@ -60,6 +63,11 @@ class SettingsViewModel(private val repository: SongRepository, private val sync
     fun setWebDavEncryptionKey(key: String) {
         _webDavEncryptionKey.value = key
         repository.setWebDavEncryptionKey(key)
+    }
+
+    fun setWebDavCertAlias(alias: String?) {
+        _webDavCertAlias.value = alias
+        repository.setWebDavCertAlias(alias)
     }
 
     fun setWebDavEnabled(enabled: Boolean) {

@@ -34,6 +34,15 @@ class PreferenceManager(context: Context) {
     fun getWebDavEncryptionKey(): String = prefs.getString("webdav_enc_key", "") ?: ""
     fun setWebDavEncryptionKey(key: String) = prefs.edit().putString("webdav_enc_key", key).apply()
 
+    fun getWebDavCertAlias(): String? = prefs.getString("webdav_cert_alias", null)
+    fun setWebDavCertAlias(alias: String?) {
+        if (alias == null) {
+            prefs.edit().remove("webdav_cert_alias").apply()
+        } else {
+            prefs.edit().putString("webdav_cert_alias", alias).apply()
+        }
+    }
+
     fun isWebDavEnabled(): Boolean = prefs.getBoolean("webdav_enabled", false)
     fun setWebDavEnabled(enabled: Boolean) = prefs.edit().putBoolean("webdav_enabled", enabled).apply()
 

@@ -1,7 +1,11 @@
 package com.texasdex.wtmdappthatdoesntsuck.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.security.KeyChain
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -24,6 +28,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.texasdex.wtmdappthatdoesntsuck.WTMDApplication
 import com.texasdex.wtmdappthatdoesntsuck.BuildConfig
 import com.texasdex.wtmdappthatdoesntsuck.ui.viewmodel.SettingsViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -48,6 +54,7 @@ fun SettingsScreen(
     val webDavUser by viewModel.webDavUser.collectAsState()
     val webDavPass by viewModel.webDavPass.collectAsState()
     val webDavEncryptionKey by viewModel.webDavEncryptionKey.collectAsState()
+    val webDavCertAlias by viewModel.webDavCertAlias.collectAsState()
 
     val buildDate = BuildConfig.BUILD_TIME
     val scrollState = rememberScrollState()
@@ -229,6 +236,34 @@ fun SettingsScreen(
                 color = Color.Gray
             )
 
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = webDavCertAlias ?: "",
+                onValueChange = { viewModel.setWebDavCertAlias(it.ifEmpty { null }) },
+                label = { Text("Client Certificate Alias (mTLS)") },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("e.g. my_client_cert") },
+                trailingIcon = {
+                    TextButton(
+                        onClick = {
+                            launchCertPicker(context, webDavCertAlias, scope, snackbarHostState) { alias ->
+                                viewModel.setWebDavCertAlias(alias)
+                            }
+                        },
+                        enabled = webDavEnabled
+                    ) {
+                        Text("Select", fontSize = 12.sp)
+                    }
+                },
+                enabled = webDavEnabled
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Select or enter your TLS client certificate alias. Note: Android requires client certificates to be imported as PKCS#12 (.p12/.pfx) User Credentials containing a private key in Android Settings -> Security -> Credentials.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray
+            )
+
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
@@ -297,4 +332,55 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun launchCertPicker(
+    context: Context,
+    currentAlias: String?,
+    scope: CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+    onAliasChosen: (String?) -> Unit
+) {
+    val activity = context.findActivity()
+    if (activity == null) {
+        scope.launch {
+            snackbarHostState.showSnackbar("Could not find Activity to launch certificate picker")
+        }
+        return
+    }
+
+    try {
+        KeyChain.choosePrivateKeyAlias(
+            activity,
+            { alias ->
+                scope.launch(Dispatchers.Main) {
+                    if (alias != null) {
+                        onAliasChosen(alias)
+                        snackbarHostState.showSnackbar("Certificate selected: $alias")
+                    } else {
+                        snackbarHostState.showSnackbar("No certificate selected")
+                    }
+                }
+            },
+            null,
+            null,
+            null,
+            -1,
+            currentAlias
+        )
+    } catch (e: Exception) {
+        e.printStackTrace()
+        scope.launch(Dispatchers.Main) {
+            snackbarHostState.showSnackbar("Failed to open certificate picker: ${e.message}")
+        }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

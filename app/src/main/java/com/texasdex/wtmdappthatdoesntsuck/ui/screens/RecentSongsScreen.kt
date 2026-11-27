@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -53,6 +54,25 @@ fun RecentSongsScreen(
     val webDavError by viewModel.webDavError.collectAsState()
     val isWebDavEnabled = viewModel.isWebDavEnabled()
     val preferredService by repository.preferredServiceFlow.collectAsState(initial = repository.getPreferredService())
+
+    val listState = rememberLazyListState()
+    var previousSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+
+    LaunchedEffect(songs) {
+        if (previousSongs.isNotEmpty()) {
+            val newSongsCount = songs.count { newSong ->
+                previousSongs.none { oldSong ->
+                    oldSong.artist == newSong.artist &&
+                            oldSong.title == newSong.title &&
+                            oldSong.timestamp == newSong.timestamp
+                }
+            }
+            if (newSongsCount > 20) {
+                listState.animateScrollToItem(0)
+            }
+        }
+        previousSongs = songs
+    }
 
     var showManualAddDialog by remember { mutableStateOf(false) }
     var showErrorDialog by remember { mutableStateOf<String?>(null) }
@@ -192,7 +212,10 @@ fun RecentSongsScreen(
                         CircularProgressIndicator()
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        state = listState
+                    ) {
                         items(songs) { song ->
                             SongItemRow(
                                 song = song,

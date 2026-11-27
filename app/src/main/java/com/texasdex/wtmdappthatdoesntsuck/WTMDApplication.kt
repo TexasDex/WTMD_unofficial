@@ -41,6 +41,6 @@ class WTMDApplication : Application() {
     }
 
     val syncManager by lazy {
-        WebDavSyncManager(repository, preferenceManager)
+        WebDavSyncManager(this, repository, preferenceManager)
     }
 }

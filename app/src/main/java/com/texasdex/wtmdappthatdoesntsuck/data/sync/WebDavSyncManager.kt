@@ -1,5 +1,7 @@
 package com.texasdex.wtmdappthatdoesntsuck.data.sync
 
+import android.content.Context
+import android.security.KeyChain
 import com.texasdex.wtmdappthatdoesntsuck.data.local.PreferenceManager
 import com.texasdex.wtmdappthatdoesntsuck.data.repository.SongRepository
 import com.texasdex.wtmdappthatdoesntsuck.util.CryptoUtils
@@ -11,22 +13,99 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.Socket
+import java.security.KeyStore
+import java.security.Principal
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.*
+
+class KeyChainKeyManager(
+    private val alias: String,
+    private val privateKey: PrivateKey,
+    private val chain: Array<X509Certificate>
+) : X509ExtendedKeyManager() {
+
+    override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String> {
+        return arrayOf(alias)
+    }
+
+    override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?): String {
+        return alias
+    }
+
+    override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?): String {
+        return alias
+    }
+
+    override fun getCertificateChain(alias: String?): Array<X509Certificate>? {
+        return if (this.alias == alias) chain else null
+    }
+
+    override fun getPrivateKey(alias: String?): PrivateKey? {
+        return if (this.alias == alias) privateKey else null
+    }
+
+    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
+
+    override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?): String? = null
+
+    override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?): String? = null
+}
 
 class WebDavSyncManager(
+    private val context: Context,
     private val repository: SongRepository,
     private val preferenceManager: PreferenceManager
 ) {
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing
 
-    private val client = OkHttpClient.Builder()
+    private val baseClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .build()
+
+    private fun getOkHttpClient(): OkHttpClient {
+        val certAlias = preferenceManager.getWebDavCertAlias()
+        if (!certAlias.isNullOrEmpty()) {
+            val certClient = createClientWithCert(certAlias)
+            if (certClient != null) {
+                return certClient
+            }
+        }
+        return baseClient
+    }
+
+    private fun createClientWithCert(alias: String): OkHttpClient? {
+        return try {
+            val privateKey = KeyChain.getPrivateKey(context, alias) ?: return null
+            val chain = KeyChain.getCertificateChain(context, alias) ?: return null
+            if (chain.isEmpty()) return null
+
+            val keyManager = KeyChainKeyManager(alias, privateKey, chain)
+
+            val trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            trustManagerFactory.init(null as KeyStore?)
+            val trustManagers = trustManagerFactory.trustManagers
+            val x509TrustManager = trustManagers.first { it is X509TrustManager } as X509TrustManager
+
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(arrayOf(keyManager), arrayOf(x509TrustManager), SecureRandom())
+
+            baseClient.newBuilder()
+                .sslSocketFactory(sslContext.socketFactory, x509TrustManager)
+                .build()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
 
     private fun getAuthHeader(): String? {
         val user = preferenceManager.getWebDavUser()
@@ -46,11 +125,15 @@ class WebDavSyncManager(
     private fun getRemoteFilePath() = getBaseUrl() + "liked_songs.json"
 
     private fun getDetailedErrorMessage(e: Exception): String {
-        return when (e) {
-            is java.net.UnknownHostException -> "Server not found. Check the URL."
-            is java.net.SocketTimeoutException -> "Connection timed out. The server might be down."
-            is java.net.ConnectException -> "Connection refused. Check the URL and your internet."
-            is IOException -> e.localizedMessage ?: e.message ?: "Network error"
+        val msg = e.localizedMessage ?: e.message ?: ""
+        return when {
+            msg.contains("400") || msg.contains("Bad Request") ->
+                "HTTP 400 Bad Request. If your server requires mutual TLS, please select a Client Certificate in Settings."
+            e is java.net.UnknownHostException -> "Server not found. Check the URL."
+            e is java.net.SocketTimeoutException -> "Connection timed out. The server might be down."
+            e is java.net.ConnectException -> "Connection refused. Check the URL and your internet."
+            e is SSLException -> "TLS handshake failed. If your server requires mutual TLS, please select a Client Certificate in Settings."
+            e is IOException -> e.localizedMessage ?: e.message ?: "Network error"
             else -> e.toString()
         }
     }
@@ -99,7 +182,7 @@ class WebDavSyncManager(
             .get()
             .build()
 
-        client.newCall(request).execute().use { response ->
+        getOkHttpClient().newCall(request).execute().use { response ->
             if (response.isSuccessful) {
                 var content = response.body?.string()
                 if (!content.isNullOrEmpty()) {
@@ -152,7 +235,7 @@ class WebDavSyncManager(
                 .put(testContent.toRequestBody("text/plain".toMediaType()))
                 .build()
 
-            client.newCall(putRequest).execute().use { response ->
+            getOkHttpClient().newCall(putRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     val msg = response.message.ifEmpty { "HTTP ${response.code}" }
                     throw IOException("Upload failed: $msg")
@@ -167,7 +250,7 @@ class WebDavSyncManager(
                 .build()
 
             var downloadedContent: String? = null
-            client.newCall(getRequest).execute().use { response ->
+            getOkHttpClient().newCall(getRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     val msg = response.message.ifEmpty { "HTTP ${response.code}" }
                     throw IOException("Download failed: $msg")
@@ -186,7 +269,7 @@ class WebDavSyncManager(
                 .delete()
                 .build()
 
-            client.newCall(deleteRequest).execute().use { }
+            getOkHttpClient().newCall(deleteRequest).execute().use { }
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -212,7 +295,7 @@ class WebDavSyncManager(
             .put(json.toRequestBody("application/json".toMediaType()))
             .build()
 
-        client.newCall(putRequest).execute().use { response ->
+        getOkHttpClient().newCall(putRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 val msg = response.message.ifEmpty { "HTTP ${response.code}" }
                 throw IOException("Temp upload failed: $msg")
@@ -226,7 +309,7 @@ class WebDavSyncManager(
             .head()
             .build()
 
-        client.newCall(headRequest).execute().use { response ->
+        getOkHttpClient().newCall(headRequest).execute().use { response ->
             if (response.isSuccessful) {
                 val lastModifiedStr = response.header("Last-Modified")
                 if (lastModifiedStr != null) {
@@ -250,7 +333,7 @@ class WebDavSyncManager(
             .method("MOVE", null)
             .build()
 
-        client.newCall(moveRequest).execute().use { response ->
+        getOkHttpClient().newCall(moveRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 val msg = response.message.ifEmpty { "HTTP ${response.code}" }
                 throw IOException("Move failed: $msg")
@@ -271,7 +354,7 @@ class WebDavSyncManager(
             .build()
 
         try {
-            client.newCall(moveRequest).execute().use { }
+            getOkHttpClient().newCall(moveRequest).execute().use { }
         } catch (e: Exception) {
             // MOVE is optional, ignore failures
         }

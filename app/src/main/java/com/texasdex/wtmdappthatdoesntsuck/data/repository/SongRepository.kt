@@ -218,6 +218,9 @@ class SongRepository(
     fun getWebDavEncryptionKey() = preferenceManager.getWebDavEncryptionKey()
     fun setWebDavEncryptionKey(key: String) = preferenceManager.setWebDavEncryptionKey(key)
 
+    fun getWebDavCertAlias() = preferenceManager.getWebDavCertAlias()
+    fun setWebDavCertAlias(alias: String?) = preferenceManager.setWebDavCertAlias(alias)
+
     fun isWebDavEnabled() = preferenceManager.isWebDavEnabled()
     fun setWebDavEnabled(enabled: Boolean) = preferenceManager.setWebDavEnabled(enabled)
 
