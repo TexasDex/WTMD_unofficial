@@ -10,10 +10,18 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+data class ArtistGroup(
+    val artist: String,
+    val totalLikes: Int,
+    val songs: List<Song>
+)
+
 class LikedSongsViewModel(
     private val repository: SongRepository,
     private val syncManager: WebDavSyncManager
 ) : ViewModel() {
+
+    enum class SortOrder { ARTIST, TITLE, RECENT, MOST_LIKED, MOST_LIKED_ARTIST }
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
@@ -54,8 +62,31 @@ class LikedSongsViewModel(
                 SortOrder.TITLE -> filtered.sortedBy { it.title }
                 SortOrder.RECENT -> filtered.sortedByDescending { it.addedAt }
                 SortOrder.MOST_LIKED -> filtered.sortedByDescending { it.likeCount }
+                SortOrder.MOST_LIKED_ARTIST -> filtered.sortedBy { it.artist }
             }
         }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val artistGroups: StateFlow<List<ArtistGroup>> = combine(
+        repository.getLikedSongs(),
+        _searchQuery,
+        _selectedYear
+    ) { songs, query, year ->
+        songs.filter {
+            (it.artist.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true)) &&
+                    (year == null || it.likedAtYear == year)
+        }
+        .groupBy { it.artist }
+        .map { (artist, artistSongs) ->
+            val sortedSongs = artistSongs.sortedByDescending { it.likeCount }
+            val totalLikes = sortedSongs.sumOf { it.likeCount }
+            ArtistGroup(
+                artist = artist,
+                totalLikes = totalLikes,
+                songs = sortedSongs
+            )
+        }
+        .sortedWith(compareByDescending<ArtistGroup> { it.totalLikes }.thenBy { it.artist })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setSelectedYear(year: Int?) {
@@ -76,8 +107,6 @@ class LikedSongsViewModel(
             syncManager.upload()
         }
     }
-
-    enum class SortOrder { ARTIST, TITLE, RECENT, MOST_LIKED }
 
     class Factory(
         private val repository: SongRepository,

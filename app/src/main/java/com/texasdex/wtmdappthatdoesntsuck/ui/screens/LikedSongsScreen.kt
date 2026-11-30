@@ -2,10 +2,12 @@ package com.texasdex.wtmdappthatdoesntsuck.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -13,8 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,6 +41,7 @@ fun LikedSongsScreen(
     )
 
     val songs by viewModel.likedSongs.collectAsState()
+    val artistGroups by viewModel.artistGroups.collectAsState()
     val query by viewModel.searchQuery.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val selectedYear by viewModel.selectedYear.collectAsState()
@@ -100,8 +103,9 @@ fun LikedSongsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
                     selected = sortOrder == LikedSongsViewModel.SortOrder.ARTIST,
@@ -122,6 +126,11 @@ fun LikedSongsScreen(
                     selected = sortOrder == LikedSongsViewModel.SortOrder.MOST_LIKED,
                     onClick = { viewModel.setSortOrder(LikedSongsViewModel.SortOrder.MOST_LIKED) },
                     label = { Text("Most Liked") }
+                )
+                FilterChip(
+                    selected = sortOrder == LikedSongsViewModel.SortOrder.MOST_LIKED_ARTIST,
+                    onClick = { viewModel.setSortOrder(LikedSongsViewModel.SortOrder.MOST_LIKED_ARTIST) },
+                    label = { Text("Top Artists") }
                 )
             }
 
@@ -149,20 +158,95 @@ fun LikedSongsScreen(
                 }
             }
 
-            LazyColumn {
-                items(songs) { song ->
-                    SongItemRow(
-                        song = song,
-                        onLikeClick = { viewModel.removeLike(song) },
-                        onArtClick = {
-                            if (preferredService == "NOT_SET") {
-                                onNavigateToSettings("music")
-                            } else if (preferredService != "None") {
-                                MusicServiceHelper.openSongInService(context, song, preferredService)
+            if (sortOrder == LikedSongsViewModel.SortOrder.MOST_LIKED_ARTIST) {
+                var expandedArtists by remember { mutableStateOf(setOf<String>()) }
+
+                LazyColumn {
+                    items(artistGroups, key = { it.artist }) { group ->
+                        val isExpanded = expandedArtists.contains(group.artist)
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .clickable {
+                                    expandedArtists = if (isExpanded) {
+                                        expandedArtists - group.artist
+                                    } else {
+                                        expandedArtists + group.artist
+                                    }
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = group.artist,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        val songCountText = if (group.songs.size == 1) "1 song" else "${group.songs.size} songs"
+                                        val likeCountText = if (group.totalLikes == 1) "1 total like" else "${group.totalLikes} total likes"
+                                        Text(
+                                            text = "$songCountText • $likeCountText",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                if (isExpanded) {
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                                        group.songs.forEach { song ->
+                                            SongItemRow(
+                                                song = song,
+                                                onLikeClick = { viewModel.removeLike(song) },
+                                                onArtClick = {
+                                                    if (preferredService == "NOT_SET") {
+                                                        onNavigateToSettings("music")
+                                                    } else if (preferredService != "None") {
+                                                        MusicServiceHelper.openSongInService(context, song, preferredService)
+                                                    }
+                                                },
+                                                showCount = true
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        showCount = true
-                    )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn {
+                    items(songs, key = { it.id }) { song ->
+                        SongItemRow(
+                            song = song,
+                            onLikeClick = { viewModel.removeLike(song) },
+                            onArtClick = {
+                                if (preferredService == "NOT_SET") {
+                                    onNavigateToSettings("music")
+                                } else if (preferredService != "None") {
+                                    MusicServiceHelper.openSongInService(context, song, preferredService)
+                                }
+                            },
+                            showCount = true
+                        )
+                    }
                 }
             }
         }
