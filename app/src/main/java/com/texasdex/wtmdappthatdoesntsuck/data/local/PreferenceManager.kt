@@ -46,6 +46,12 @@ class PreferenceManager(context: Context) {
     fun isWebDavEnabled(): Boolean = prefs.getBoolean("webdav_enabled", false)
     fun setWebDavEnabled(enabled: Boolean) = prefs.edit().putBoolean("webdav_enabled", enabled).apply()
 
+    fun isWebDavInfoExpanded(): Boolean = prefs.getBoolean("webdav_info_expanded", true)
+    fun setWebDavInfoExpanded(expanded: Boolean) = prefs.edit().putBoolean("webdav_info_expanded", expanded).apply()
+
     fun getWebDavError(): String? = prefs.getString("webdav_error", null)
     fun setWebDavError(error: String?) = prefs.edit().putString("webdav_error", error).apply()
+
+    fun hasAcceptedUrlLookupWarning(): Boolean = prefs.getBoolean("accepted_url_lookup_warning", false)
+    fun setHasAcceptedUrlLookupWarning(accepted: Boolean) = prefs.edit().putBoolean("accepted_url_lookup_warning", accepted).apply()
 }

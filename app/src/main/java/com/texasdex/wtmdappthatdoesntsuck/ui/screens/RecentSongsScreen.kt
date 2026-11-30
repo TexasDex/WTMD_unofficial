@@ -32,13 +32,18 @@ import com.texasdex.wtmdappthatdoesntsuck.WTMDApplication
 import com.texasdex.wtmdappthatdoesntsuck.domain.model.Song
 import com.texasdex.wtmdappthatdoesntsuck.ui.utils.MusicServiceHelper
 import com.texasdex.wtmdappthatdoesntsuck.ui.viewmodel.RecentSongsViewModel
+import com.texasdex.wtmdappthatdoesntsuck.util.SharedTextParser
+import com.texasdex.wtmdappthatdoesntsuck.util.UrlDereferencer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecentSongsScreen(
     onNavigateToLiked: () -> Unit,
-    onNavigateToSettings: (String?) -> Unit
+    onNavigateToSettings: (String?) -> Unit,
+    initialSharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as WTMDApplication
@@ -48,6 +53,7 @@ fun RecentSongsScreen(
         factory = RecentSongsViewModel.Factory(repository, syncManager)
     )
 
+    val scope = rememberCoroutineScope()
     val songs by viewModel.songs.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isIdle by viewModel.isIdle.collectAsState()
@@ -57,6 +63,10 @@ fun RecentSongsScreen(
 
     val listState = rememberLazyListState()
     var previousSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshWebDavError()
+    }
 
     LaunchedEffect(songs) {
         if (previousSongs.isNotEmpty()) {
@@ -75,7 +85,54 @@ fun RecentSongsScreen(
     }
 
     var showManualAddDialog by remember { mutableStateOf(false) }
+    var manualArtist by remember { mutableStateOf("") }
+    var manualTitle by remember { mutableStateOf("") }
     var showErrorDialog by remember { mutableStateOf<String?>(null) }
+
+    var pendingUrlLookupText by remember { mutableStateOf<String?>(null) }
+    var showUrlWarningDialog by remember { mutableStateOf(false) }
+    var isResolvingUrl by remember { mutableStateOf(false) }
+
+    fun processAndShowSharedText(text: String, allowUrlLookup: Boolean) {
+        if (UrlDereferencer.containsUrl(text) && allowUrlLookup) {
+            scope.launch {
+                isResolvingUrl = true
+                val resolved = UrlDereferencer.dereferenceUrl(text)
+                isResolvingUrl = false
+                if (resolved != null) {
+                    manualArtist = resolved.artist
+                    manualTitle = resolved.title
+                } else {
+                    manualArtist = ""
+                    manualTitle = text
+                }
+                showManualAddDialog = true
+            }
+        } else {
+            val parsed = SharedTextParser.parse(text)
+            if (parsed != null) {
+                manualArtist = parsed.artist
+                manualTitle = parsed.title
+            } else {
+                manualArtist = ""
+                manualTitle = text
+            }
+            showManualAddDialog = true
+        }
+    }
+
+    LaunchedEffect(initialSharedText) {
+        if (!initialSharedText.isNullOrBlank()) {
+            val text = initialSharedText
+            onSharedTextConsumed()
+            if (UrlDereferencer.containsUrl(text) && !repository.hasAcceptedUrlLookupWarning()) {
+                pendingUrlLookupText = text
+                showUrlWarningDialog = true
+            } else {
+                processAndShowSharedText(text, allowUrlLookup = true)
+            }
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -91,24 +148,25 @@ fun RecentSongsScreen(
     }
 
     if (showManualAddDialog) {
-        var artist by remember { mutableStateOf("") }
-        var title by remember { mutableStateOf("") }
-        
         AlertDialog(
-            onDismissRequest = { showManualAddDialog = false },
+            onDismissRequest = {
+                showManualAddDialog = false
+                manualArtist = ""
+                manualTitle = ""
+            },
             title = { Text("Add Song Manually") },
             text = {
                 Column {
                     OutlinedTextField(
-                        value = artist,
-                        onValueChange = { artist = it },
+                        value = manualArtist,
+                        onValueChange = { manualArtist = it },
                         label = { Text("Artist") },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
+                        value = manualTitle,
+                        onValueChange = { manualTitle = it },
                         label = { Text("Title") },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -117,9 +175,11 @@ fun RecentSongsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (artist.isNotBlank() && title.isNotBlank()) {
-                            viewModel.addManualLike(artist.trim(), title.trim())
+                        if (manualTitle.isNotBlank() || manualArtist.isNotBlank()) {
+                            viewModel.addManualLike(manualArtist.trim(), manualTitle.trim())
                             showManualAddDialog = false
+                            manualArtist = ""
+                            manualTitle = ""
                         }
                     }
                 ) {
@@ -127,10 +187,77 @@ fun RecentSongsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showManualAddDialog = false }) {
+                TextButton(
+                    onClick = {
+                        showManualAddDialog = false
+                        manualArtist = ""
+                        manualTitle = ""
+                    }
+                ) {
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showUrlWarningDialog && pendingUrlLookupText != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showUrlWarningDialog = false
+                val text = pendingUrlLookupText
+                pendingUrlLookupText = null
+                if (text != null) {
+                    processAndShowSharedText(text, allowUrlLookup = false)
+                }
+            },
+            title = { Text("URL Lookup Warning") },
+            text = {
+                Text("Resolving shared URLs requires looking up track information from external online services. This will send request data to the service, subject to their privacy policy.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        repository.setHasAcceptedUrlLookupWarning(true)
+                        showUrlWarningDialog = false
+                        val text = pendingUrlLookupText
+                        pendingUrlLookupText = null
+                        if (text != null) {
+                            processAndShowSharedText(text, allowUrlLookup = true)
+                        }
+                    }
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showUrlWarningDialog = false
+                        val text = pendingUrlLookupText
+                        pendingUrlLookupText = null
+                        if (text != null) {
+                            processAndShowSharedText(text, allowUrlLookup = false)
+                        }
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (isResolvingUrl) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Resolving Shared Link...") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.width(16.dp))
+                    Text("Looking up track info...")
+                }
+            },
+            confirmButton = { }
         )
     }
 
@@ -171,7 +298,11 @@ fun RecentSongsScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { showManualAddDialog = true }) {
+                    IconButton(onClick = {
+                        manualArtist = ""
+                        manualTitle = ""
+                        showManualAddDialog = true
+                    }) {
                         Icon(Icons.Default.EditNote, contentDescription = "Add song manually")
                     }
                     IconButton(onClick = { viewModel.loadRecentSongs(isUserInitiated = true) }) {

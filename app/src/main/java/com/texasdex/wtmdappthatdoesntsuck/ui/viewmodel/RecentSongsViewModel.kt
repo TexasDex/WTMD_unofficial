@@ -115,6 +115,10 @@ class RecentSongsViewModel(
         }
     }
 
+    fun refreshWebDavError() {
+        _webDavError.value = repository.getWebDavError()
+    }
+
     fun dismissError() {
         _webDavError.value = null
     }

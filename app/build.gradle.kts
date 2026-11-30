@@ -14,12 +14,12 @@ ksp {
 
 android {
     namespace = "com.texasdex.wtmdappthatdoesntsuck"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.texasdex.wtmdappthatdoesntsuck"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 

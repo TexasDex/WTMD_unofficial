@@ -271,6 +271,7 @@ class WebDavSyncManager(
 
             getOkHttpClient().newCall(deleteRequest).execute().use { }
 
+            preferenceManager.setWebDavError(null)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(Exception(getDetailedErrorMessage(e)))
@@ -280,7 +281,6 @@ class WebDavSyncManager(
     private suspend fun uploadInternal() {
         val remoteUrl = getRemoteFilePath()
         val auth = getAuthHeader()
-        val tempUrl = "$remoteUrl.tmp"
 
         var json = repository.exportLikedSongsToJson()
         val encryptionKey = preferenceManager.getWebDavEncryptionKey()
@@ -288,9 +288,35 @@ class WebDavSyncManager(
             json = CryptoUtils.encrypt(json, encryptionKey)
         }
 
-        // 1. Upload to temp file
+        // 1. Check if we need to backup the existing file before overwriting
+        try {
+            val headRequest = Request.Builder()
+                .url(remoteUrl)
+                .apply { auth?.let { header("Authorization", it) } }
+                .head()
+                .build()
+
+            getOkHttpClient().newCall(headRequest).execute().use { response ->
+                if (response.isSuccessful) {
+                    val lastModifiedStr = response.header("Last-Modified")
+                    if (lastModifiedStr != null) {
+                        val lastModified = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(lastModifiedStr)
+                        if (lastModified != null) {
+                            val oneWeekAgo = Date(System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L)
+                            if (lastModified.before(oneWeekAgo)) {
+                                backupRemoteFile(remoteUrl, auth)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Backup check is optional, ignore failures
+        }
+
+        // 2. Direct upload to destination file
         val putRequest = Request.Builder()
-            .url(tempUrl)
+            .url(remoteUrl)
             .apply { auth?.let { header("Authorization", it) } }
             .put(json.toRequestBody("application/json".toMediaType()))
             .build()
@@ -298,45 +324,7 @@ class WebDavSyncManager(
         getOkHttpClient().newCall(putRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 val msg = response.message.ifEmpty { "HTTP ${response.code}" }
-                throw IOException("Temp upload failed: $msg")
-            }
-        }
-        
-        // 2. Check if we need to backup the existing file
-        val headRequest = Request.Builder()
-            .url(remoteUrl)
-            .apply { auth?.let { header("Authorization", it) } }
-            .head()
-            .build()
-
-        getOkHttpClient().newCall(headRequest).execute().use { response ->
-            if (response.isSuccessful) {
-                val lastModifiedStr = response.header("Last-Modified")
-                if (lastModifiedStr != null) {
-                    val lastModified = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(lastModifiedStr)
-                    if (lastModified != null) {
-                        val oneWeekAgo = Date(System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L)
-                        if (lastModified.before(oneWeekAgo)) {
-                            backupRemoteFile(remoteUrl, auth)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Move temp file to final destination
-        val moveRequest = Request.Builder()
-            .url(tempUrl)
-            .apply { auth?.let { header("Authorization", it) } }
-            .header("Destination", remoteUrl)
-            .header("Overwrite", "T")
-            .method("MOVE", null)
-            .build()
-
-        getOkHttpClient().newCall(moveRequest).execute().use { response ->
-            if (!response.isSuccessful) {
-                val msg = response.message.ifEmpty { "HTTP ${response.code}" }
-                throw IOException("Move failed: $msg")
+                throw IOException("Upload failed: $msg")
             }
         }
     }

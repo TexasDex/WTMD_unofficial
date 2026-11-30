@@ -4,12 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(
+    sharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {}
+) {
     val navController = rememberNavController()
 
     NavHost(navController = navController, startDestination = "recent") {
@@ -19,7 +21,9 @@ fun MainNavigation() {
                 onNavigateToSettings = { highlight ->
                     val route = if (highlight != null) "settings?highlight=$highlight" else "settings"
                     navController.navigate(route)
-                }
+                },
+                initialSharedText = sharedText,
+                onSharedTextConsumed = onSharedTextConsumed
             )
         }
         composable("liked") {

@@ -8,19 +8,33 @@ import android.net.Uri
 import android.security.KeyChain
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -55,6 +69,7 @@ fun SettingsScreen(
     val webDavPass by viewModel.webDavPass.collectAsState()
     val webDavEncryptionKey by viewModel.webDavEncryptionKey.collectAsState()
     val webDavCertAlias by viewModel.webDavCertAlias.collectAsState()
+    val webDavInfoExpanded by viewModel.webDavInfoExpanded.collectAsState()
 
     val buildDate = BuildConfig.BUILD_TIME
     val scrollState = rememberScrollState()
@@ -160,6 +175,13 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Note: Opening links or looking up shared URLs sends request data to external services (Spotify, YouTube Music, Apple Music, Tidal, Amazon Music), subject to their respective privacy policies.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.Gray,
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, end = 8.dp)
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -190,10 +212,49 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Sync and backup your liked songs to a WebDAV server automatically.",
-                style = MaterialTheme.typography.bodySmall
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.setWebDavInfoExpanded(!webDavInfoExpanded) }
+                    .padding(vertical = 4.dp)
+            ) {
+                Text(
+                    "What is WebDAV?",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (webDavInfoExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (webDavInfoExpanded) "Collapse WebDAV info" else "Expand WebDAV info",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            AnimatedVisibility(
+                visible = webDavInfoExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column {
+                    Spacer(Modifier.height(4.dp))
+                    val webDavDesc = buildAnnotatedString {
+                        append("WebDAV is a standard protocol that lets apps store and access files on a remote server over the internet. In this app, WebDAV can be used to back up and synchronize your saved songs, allowing you to restore your collection or keep it in sync across multiple devices. You must provide your own WebDAV server—the app does not include hosting or provide cloud storage. You can use an existing WebDAV account, set up your own server, or choose from one of the publicly available services listed here: ")
+                        withLink(LinkAnnotation.Url("https://www.zotero.org/support/kb/webdav_services")) {
+                            withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)) {
+                                append("Public WebDAV Services")
+                            }
+                        }
+                        append("\n\nNote: The list of public WebDAV servers is presented without any promises of interoperability; the app is generally only tested on the hacdias self-hosted webdav server.  Using any third-party service will subject you to that service's privacy policy.")
+                    }
+                    Text(
+                        text = webDavDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
@@ -236,32 +297,42 @@ fun SettingsScreen(
                 color = Color.Gray
             )
 
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = webDavCertAlias ?: "",
-                onValueChange = { viewModel.setWebDavCertAlias(it.ifEmpty { null }) },
-                label = { Text("Client Certificate Alias (mTLS)") },
+            Spacer(Modifier.height(16.dp))
+            Text("Client Certificate (mTLS)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("e.g. my_client_cert") },
-                trailingIcon = {
-                    TextButton(
-                        onClick = {
-                            launchCertPicker(context, webDavCertAlias, scope, snackbarHostState) { alias ->
-                                viewModel.setWebDavCertAlias(alias)
-                            }
-                        },
-                        enabled = webDavEnabled
-                    ) {
-                        Text("Select", fontSize = 12.sp)
-                    }
-                },
-                enabled = webDavEnabled
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        launchCertPicker(context, webDavCertAlias, scope, snackbarHostState) { alias ->
+                            viewModel.setWebDavCertAlias(alias)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = webDavEnabled
+                ) {
+                    Text("Load cert")
+                }
+                OutlinedButton(
+                    onClick = {
+                        viewModel.setWebDavCertAlias(null)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Certificate cleared")
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = webDavEnabled && !webDavCertAlias.isNullOrEmpty()
+                ) {
+                    Text("Clear cert")
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
-                "Select or enter your TLS client certificate alias. Note: Android requires client certificates to be imported as PKCS#12 (.p12/.pfx) User Credentials containing a private key in Android Settings -> Security -> Credentials.",
+                text = if (!webDavCertAlias.isNullOrEmpty()) "Loaded: $webDavCertAlias" else "No certificate loaded",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
+                color = if (!webDavCertAlias.isNullOrEmpty()) MaterialTheme.colorScheme.primary else Color.Gray
             )
 
             Spacer(Modifier.height(8.dp))

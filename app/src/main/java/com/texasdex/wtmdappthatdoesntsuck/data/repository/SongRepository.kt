@@ -224,5 +224,12 @@ class SongRepository(
     fun isWebDavEnabled() = preferenceManager.isWebDavEnabled()
     fun setWebDavEnabled(enabled: Boolean) = preferenceManager.setWebDavEnabled(enabled)
 
+    fun isWebDavInfoExpanded() = preferenceManager.isWebDavInfoExpanded()
+    fun setWebDavInfoExpanded(expanded: Boolean) = preferenceManager.setWebDavInfoExpanded(expanded)
+
     fun getWebDavError() = preferenceManager.getWebDavError()
+    fun setWebDavError(error: String?) = preferenceManager.setWebDavError(error)
+
+    fun hasAcceptedUrlLookupWarning() = preferenceManager.hasAcceptedUrlLookupWarning()
+    fun setHasAcceptedUrlLookupWarning(accepted: Boolean) = preferenceManager.setHasAcceptedUrlLookupWarning(accepted)
 }

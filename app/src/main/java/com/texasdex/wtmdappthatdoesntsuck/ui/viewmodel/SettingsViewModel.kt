@@ -35,6 +35,9 @@ class SettingsViewModel(private val repository: SongRepository, private val sync
     private val _webDavCertAlias = MutableStateFlow(repository.getWebDavCertAlias())
     val webDavCertAlias: StateFlow<String?> = _webDavCertAlias
 
+    private val _webDavInfoExpanded = MutableStateFlow(repository.isWebDavInfoExpanded())
+    val webDavInfoExpanded: StateFlow<Boolean> = _webDavInfoExpanded
+
     fun setApiUrl(url: String) {
         _apiUrl.value = url
         repository.setApiUrl(url)
@@ -48,31 +51,42 @@ class SettingsViewModel(private val repository: SongRepository, private val sync
     fun setWebDavUrl(url: String) {
         _webDavUrl.value = url
         repository.setWebDavUrl(url)
+        repository.setWebDavError(null)
     }
 
     fun setWebDavUser(user: String) {
         _webDavUser.value = user
         repository.setWebDavUser(user)
+        repository.setWebDavError(null)
     }
 
     fun setWebDavPass(pass: String) {
         _webDavPass.value = pass
         repository.setWebDavPass(pass)
+        repository.setWebDavError(null)
     }
 
     fun setWebDavEncryptionKey(key: String) {
         _webDavEncryptionKey.value = key
         repository.setWebDavEncryptionKey(key)
+        repository.setWebDavError(null)
     }
 
     fun setWebDavCertAlias(alias: String?) {
         _webDavCertAlias.value = alias
         repository.setWebDavCertAlias(alias)
+        repository.setWebDavError(null)
     }
 
     fun setWebDavEnabled(enabled: Boolean) {
         _webDavEnabled.value = enabled
         repository.setWebDavEnabled(enabled)
+        repository.setWebDavError(null)
+    }
+
+    fun setWebDavInfoExpanded(expanded: Boolean) {
+        _webDavInfoExpanded.value = expanded
+        repository.setWebDavInfoExpanded(expanded)
     }
 
     fun testWebDav(onResult: (Result<Unit>) -> Unit) {
