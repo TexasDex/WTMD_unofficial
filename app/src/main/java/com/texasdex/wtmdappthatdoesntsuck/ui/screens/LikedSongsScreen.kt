@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,6 +48,12 @@ fun LikedSongsScreen(
     val selectedYear by viewModel.selectedYear.collectAsState()
     val availableYears by viewModel.availableYears.collectAsState()
     val preferredService by repository.preferredServiceFlow.collectAsState(initial = repository.getPreferredService())
+
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(sortOrder, selectedYear, query) {
+        listState.scrollToItem(0)
+    }
 
     Scaffold(
         topBar = {
@@ -161,7 +168,7 @@ fun LikedSongsScreen(
             if (sortOrder == LikedSongsViewModel.SortOrder.MOST_LIKED_ARTIST) {
                 var expandedArtists by remember { mutableStateOf(setOf<String>()) }
 
-                LazyColumn {
+                LazyColumn(state = listState) {
                     items(artistGroups, key = { it.artist }) { group ->
                         val isExpanded = expandedArtists.contains(group.artist)
 
@@ -232,8 +239,8 @@ fun LikedSongsScreen(
                     }
                 }
             } else {
-                LazyColumn {
-                    items(songs, key = { it.id }) { song ->
+                LazyColumn(state = listState) {
+                    items(songs, key = { "${it.artist}|${it.title}" }) { song ->
                         SongItemRow(
                             song = song,
                             onLikeClick = { viewModel.removeLike(song) },

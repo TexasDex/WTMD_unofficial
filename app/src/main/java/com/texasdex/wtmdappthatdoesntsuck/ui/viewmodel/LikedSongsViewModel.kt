@@ -58,11 +58,30 @@ class LikedSongsViewModel(
                     (year == null || it.likedAtYear == year)
         }.let { filtered ->
             when (sort) {
-                SortOrder.ARTIST -> filtered.sortedBy { it.artist }
-                SortOrder.TITLE -> filtered.sortedBy { it.title }
-                SortOrder.RECENT -> filtered.sortedByDescending { it.addedAt }
-                SortOrder.MOST_LIKED -> filtered.sortedByDescending { it.likeCount }
-                SortOrder.MOST_LIKED_ARTIST -> filtered.sortedBy { it.artist }
+                SortOrder.ARTIST -> filtered.sortedWith(
+                    compareBy(String.CASE_INSENSITIVE_ORDER, Song::artist)
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+                        .thenByDescending { it.addedAt }
+                )
+                SortOrder.TITLE -> filtered.sortedWith(
+                    compareBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::artist)
+                        .thenByDescending { it.addedAt }
+                )
+                SortOrder.RECENT -> filtered.sortedWith(
+                    compareByDescending<Song> { it.addedAt }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::artist)
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+                )
+                SortOrder.MOST_LIKED -> filtered.sortedWith(
+                    compareByDescending<Song> { it.likeCount }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::artist)
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+                )
+                SortOrder.MOST_LIKED_ARTIST -> filtered.sortedWith(
+                    compareBy(String.CASE_INSENSITIVE_ORDER, Song::artist)
+                        .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+                )
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -78,7 +97,10 @@ class LikedSongsViewModel(
         }
         .groupBy { it.artist }
         .map { (artist, artistSongs) ->
-            val sortedSongs = artistSongs.sortedByDescending { it.likeCount }
+            val sortedSongs = artistSongs.sortedWith(
+                compareByDescending<Song> { it.likeCount }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title)
+            )
             val totalLikes = sortedSongs.sumOf { it.likeCount }
             ArtistGroup(
                 artist = artist,
@@ -86,7 +108,10 @@ class LikedSongsViewModel(
                 songs = sortedSongs
             )
         }
-        .sortedWith(compareByDescending<ArtistGroup> { it.totalLikes }.thenBy { it.artist })
+        .sortedWith(
+            compareByDescending<ArtistGroup> { it.totalLikes }
+                .thenBy(String.CASE_INSENSITIVE_ORDER, ArtistGroup::artist)
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setSelectedYear(year: Int?) {

@@ -1,5 +1,6 @@
 package com.texasdex.wtmdappthatdoesntsuck.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import com.texasdex.wtmdappthatdoesntsuck.domain.model.Song
 import com.texasdex.wtmdappthatdoesntsuck.ui.utils.MusicServiceHelper
 import com.texasdex.wtmdappthatdoesntsuck.ui.viewmodel.RecentSongsViewModel
 import com.texasdex.wtmdappthatdoesntsuck.util.SharedTextParser
+import com.texasdex.wtmdappthatdoesntsuck.util.SongUtils
 import com.texasdex.wtmdappthatdoesntsuck.util.UrlDereferencer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -326,9 +328,33 @@ fun RecentSongsScreen(
                 .fillMaxSize()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                val mostRecentSong = songs.firstOrNull()
+                val isMostRecentNonSong = SongUtils.isNonSongShow(mostRecentSong)
+                val staleWarningMsg = if (!isMostRecentNonSong) SongUtils.getStaleWarningMessage(mostRecentSong) else null
+
                 if (isIdle) {
                     Text(
                         text = "Not auto-fetching due to inactivity, refresh to start",
+                        color = Color.Red,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                } else if (isMostRecentNonSong) {
+                    Text(
+                        text = "Song titles may not be available during this show.",
+                        color = Color.Red,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                } else if (staleWarningMsg != null) {
+                    Text(
+                        text = staleWarningMsg,
                         color = Color.Red,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier
@@ -375,7 +401,9 @@ fun SongItemRow(
     onArtClick: () -> Unit,
     showCount: Boolean = false
 ) {
+    val context = LocalContext.current
     var showUnlikeReminder by remember { mutableStateOf(false) }
+    val isNonSong = SongUtils.isNonSongShow(song)
 
     LaunchedEffect(showUnlikeReminder) {
         if (showUnlikeReminder) {
@@ -404,7 +432,7 @@ fun SongItemRow(
                 modifier = Modifier
                     .size(80.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onArtClick() },
+                    .clickable { if (!isNonSong) onArtClick() },
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.width(8.dp))
@@ -413,48 +441,65 @@ fun SongItemRow(
                 Text(song.artist, style = MaterialTheme.typography.bodyMedium)
                 Text(song.timestamp, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (showCount && song.likeCount > 1) {
-                    Text(
-                        text = song.likeCount.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 4.dp)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onClick = {
-                                    if (song.isLiked) {
-                                        showUnlikeReminder = true
-                                    } else {
-                                        onLikeClick()
-                                    }
-                                },
-                                onLongClick = {
-                                    if (song.isLiked) {
-                                        onLikeClick()
-                                    }
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (song.isLiked || song.isLikedBefore) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (song.isLiked) "Hold to unlike" else "Like",
-                            tint = if (song.isLiked) Color.Red else if (song.isLikedBefore) Color(0xFFFFC0CB) else Color.Gray
+            if (!isNonSong) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showCount && song.likeCount > 1) {
+                        Text(
+                            text = song.likeCount.toString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 4.dp)
                         )
                     }
-                    if (showUnlikeReminder) {
-                        Text(
-                            text = "Hold to unlike",
-                            color = Color.Red,
-                            style = MaterialTheme.typography.labelSmall
+                    IconButton(
+                        onClick = {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}")
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share Song"))
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share Song",
+                            tint = Color.Gray
                         )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (song.isLiked) {
+                                            showUnlikeReminder = true
+                                        } else {
+                                            onLikeClick()
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (song.isLiked) {
+                                            onLikeClick()
+                                        }
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (song.isLiked || song.isLikedBefore) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (song.isLiked) "Hold to unlike" else "Like",
+                                tint = if (song.isLiked) Color.Red else if (song.isLikedBefore) Color(0xFFFFC0CB) else Color.Gray
+                            )
+                        }
+                        if (showUnlikeReminder) {
+                            Text(
+                                text = "Hold to unlike",
+                                color = Color.Red,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }
